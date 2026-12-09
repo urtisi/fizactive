@@ -1,253 +1,75 @@
 'use strict';
 
-/* Student DOB, result-to-GTO synchronization, and transparent badge assessment. */
+/* Automatic DOB/age stage, results ledger and preliminary badge assessment.
+   Embedded official thresholds cover VII stage, ages 18-19, only. Other stages are not guessed. */
 (() => {
   const STORAGE_KEY = 'fiz-progress-state-v1';
   const $ = (id) => document.getElementById(id);
   const baseRenderStudents = window.renderStudents;
   const baseRenderGto = window.renderGto;
   const stageRanges = [
-    [1, 6, 7], [2, 8, 9], [3, 10, 11], [4, 12, 13], [5, 14, 15], [6, 16, 17],
-    [7, 18, 19], [8, 20, 24], [9, 25, 29], [10, 30, 34], [11, 35, 39],
-    [12, 40, 44], [13, 45, 49], [14, 50, 54], [15, 55, 59],
-    [16, 60, 64], [17, 65, 69], [18, 70, 120]
+    [1,6,7],[2,8,9],[3,10,11],[4,12,13],[5,14,15],[6,16,17],[7,18,19],[8,20,24],[9,25,29],
+    [10,30,34],[11,35,39],[12,40,44],[13,45,49],[14,50,54],[15,55,59],[16,60,64],[17,65,69],[18,70,120]
   ];
-  const aliases = [
-    [/бег\s*100\s*м|100\s*м\s*бег/i, 'Бег 100 м'],
-    [/бег\s*60\s*м|60\s*м\s*бег/i, 'Бег 60 м'],
-    [/бег\s*30\s*м|30\s*м\s*бег/i, 'Бег 30 м'],
-    [/прыж.*длин.*места|длин.*места/i, 'Прыжок в длину с места'],
-    [/подтягив/i, 'Подтягивания'],
-    [/отжиман|сгибан.*разгибан.*рук/i, 'Сгибание и разгибание рук'],
-    [/наклон.*впер[её]д/i, 'Наклон вперед'],
-    [/подниман.*туловищ|пресс/i, 'Поднимание туловища'],
-    [/бег\s*3000\s*м|3000\s*м/i, 'Бег 3000 м'],
-    [/бег\s*2000\s*м|2000\s*м/i, 'Бег 2000 м'],
-    [/плаван.*50\s*м|50\s*м.*плаван/i, 'Плавание 50 м'],
-    [/челноч/i, 'Челночный бег']
+  // Threshold direction: lower=smaller is better; higher=greater is better. Values transcribed from the official norms cited in the interface.
+  const norms = {
+    7: {
+      'мужской': [
+        { names:['бег 100 м','бег на 100 м'], category:'speed', unit:['с','сек','секунд'], direction:'lower', bronze:14.8,silver:14.1,gold:13.2 },
+        { names:['бег 3000 м','бег на 3000 м'], category:'endurance', unit:['с','сек','секунд'], direction:'lower', bronze:920,silver:850,gold:740, display:'время в секундах' },
+        { names:['подтягивания','подтягивание на высокой перекладине'], category:'strength', unit:['раз','повтор','повторений'], direction:'higher', bronze:8,silver:12,gold:15 },
+        { names:['сгибание и разгибание рук','отжимания'], category:'strength', unit:['раз','повтор','повторений'], direction:'higher', bronze:25,silver:32,gold:43 },
+        { names:['рывок гири 16 кг','рывок гири'], category:'strength', unit:['раз','повтор','повторений'], direction:'higher', bronze:14,silver:19,gold:35 },
+        { names:['наклон вперед','наклон вперед из положения стоя на гимнастической скамье'], category:'flexibility', unit:['см','сантиметр','сантиметра'], direction:'higher', bronze:6,silver:8,gold:13 },
+        { names:['прыжок в длину с места','прыжок с места'], category:'choice', unit:['см','сантиметр','сантиметра'], direction:'higher', bronze:192,silver:213,gold:233 },
+        { names:['поднимание туловища','пресс'], category:'choice', unit:['раз','повтор','повторений'], direction:'higher', bronze:34,silver:41,gold:51 },
+        { names:['плавание 50 м','плавание на 50 м'], category:'choice', unit:['с','сек','секунд'], direction:'lower', bronze:77,silver:63,gold:49, display:'время в секундах' }
+      ],
+      requirements:{ bronze:{total:5,required:['speed','endurance','strength','flexibility']}, silver:{total:5,required:['speed','endurance','strength','flexibility']}, gold:{total:6,required:['speed','endurance','strength','flexibility']} }
+    },
+    'женский': {
+      'женский': [
+        { names:['бег 100 м','бег на 100 м'], category:'speed', unit:['с','сек','секунд'], direction:'lower', bronze:18.0,silver:16.7,gold:15.5 },
+        { names:['бег 2000 м','бег на 2000 м'], category:'endurance', unit:['с','сек','секунд'], direction:'lower', bronze:800,silver:710,gold:640, display:'время в секундах' },
+        { names:['сгибание и разгибание рук','отжимания'], category:'strength', unit:['раз','повтор','повторений'], direction:'higher', bronze:16,silver:23,gold:30 },
+        { names:['наклон вперед','наклон вперед из положения стоя на гимнастической скамье'], category:'flexibility', unit:['см','сантиметр','сантиметра'], direction:'higher', bronze:13,silver:16,gold:21 },
+        { names:['прыжок в длину с места','прыжок с места'], category:'choice', unit:['см','сантиметр','сантиметра'], direction:'higher', bronze:165,silver:180,gold:196 },
+        { names:['поднимание туловища','пресс'], category:'choice', unit:['раз','повтор','повторений'], direction:'higher', bronze:24,silver:31,gold:39 },
+        { names:['плавание 50 м','плавание на 50 м'], category:'choice', unit:['с','сек','секунд'], direction:'lower', bronze:95,silver:56,gold:46, display:'время в секундах' }
+      ],
+      requirements:{ bronze:{total:5,required:['speed','endurance','strength','flexibility']}, silver:{total:5,required:['speed','endurance','strength','flexibility']}, gold:{total:6,required:['speed','endurance','strength','flexibility']} }
+    }
+  };
+  const aliases=[
+    [/бег\s*100\s*м|100\s*м\s*бег/i,'бег 100 м'],[/бег\s*3000\s*м|3000\s*м/i,'бег 3000 м'],[/бег\s*2000\s*м|2000\s*м/i,'бег 2000 м'],
+    [/прыж.*длин.*места|прыж.*с места/i,'прыжок в длину с места'],[/подтягив/i,'подтягивания'],[/отжиман|сгибан.*разгибан.*рук/i,'сгибание и разгибание рук'],
+    [/наклон.*впер[её]д/i,'наклон вперед'],[/подниман.*туловищ|пресс/i,'поднимание туловища'],[/плаван.*50\s*м|50\s*м.*плаван/i,'плавание 50 м'],[/рывок.*гири/i,'рывок гири 16 кг']
   ];
-
-  function persist() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
-    catch (_) { showToast('Не удалось сохранить данные в браузере.', 'error'); }
-  }
-  function escapeHtml(value) {
-    return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
-  }
-  function studentById(id) { return state.students.find((student) => student.id === id); }
-  function ageAt(birthDate, onDate = new Date()) {
-    if (!birthDate) return null;
-    const born = new Date(`${birthDate}T00:00:00`);
-    const date = onDate instanceof Date ? onDate : new Date(`${onDate || new Date().toISOString().slice(0, 10)}T00:00:00`);
-    if (Number.isNaN(born.getTime()) || Number.isNaN(date.getTime()) || born > date) return null;
-    let age = date.getFullYear() - born.getFullYear();
-    if (date.getMonth() < born.getMonth() || (date.getMonth() === born.getMonth() && date.getDate() < born.getDate())) age--;
-    return age;
-  }
-  function stageForAge(age) { return stageRanges.find(([, min, max]) => age >= min && age <= max)?.[0] || null; }
-  function prettyDate(value) {
-    if (!value) return '—';
-    const date = new Date(`${value}T00:00:00`);
-    return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('ru-RU');
-  }
-  function normalizeExercise(name) {
-    const text = String(name || '').trim();
-    for (const [pattern, canonical] of aliases) if (pattern.test(text)) return canonical;
-    return text;
-  }
-  function syncResultToGto(result) {
-    const student = studentById(result.studentId);
-    if (!student) return;
-    state.gtoRecords = state.gtoRecords.filter((record) => record.sourceResultId !== result.id);
-    const age = ageAt(student.birthDate, result.date);
-    const stage = stageForAge(age);
-    state.gtoRecords.push({
-      id: `result-${result.id}`, sourceResultId: result.id, studentId: student.id,
-      age, ageStep: stage ? String(stage) : '', gender: student.gender || '',
-      exercise: normalizeExercise(result.test), originalExercise: result.test,
-      date: result.date, value: Number(result.value), unit: result.unit,
-      status: 'Из результатов · норматив не подтверждён'
-    });
-  }
-  function syncAllResults() {
-    const resultIds = new Set(state.results.map((item) => item.id));
-    state.gtoRecords = state.gtoRecords.filter((record) => !record.sourceResultId || resultIds.has(record.sourceResultId));
-    state.results.forEach(syncResultToGto);
-    persist();
-  }
-  function ageAndStage(student) {
-    const age = ageAt(student?.birthDate);
-    const stage = age === null ? null : stageForAge(age);
-    return { age, stage };
-  }
-  function updateStudentSelect() {
-    const select = $('gtoStudentFilter');
-    if (!select) return;
-    const selected = select.value;
-    select.innerHTML = '<option value="">Выберите студента</option>' + state.students.map((student) => `<option value="${escapeHtml(student.id)}">${escapeHtml(student.name)} · ${escapeHtml(student.group)}</option>`).join('');
-    select.value = state.students.some((student) => student.id === selected) ? selected : (state.students[0]?.id || '');
-  }
-  function setGtoSelectors(student) {
-    const stageSelect = $('gtoAgeStep');
-    const genderSelect = $('gtoGender');
-    if (stageSelect) {
-      stageSelect.innerHTML = stageRanges.map(([n, min, max]) => `<option value="${n}">Ступень ${n}: ${min}${max === 120 ? '+' : `–${max}`} лет</option>`).join('');
-      const stage = ageAndStage(student).stage;
-      if (stage) stageSelect.value = String(stage);
-    }
-    if (genderSelect && student?.gender) genderSelect.value = student.gender;
-  }
-  function renderGtoPanel() {
-    const selector = $('gtoStudentFilter');
-    const list = $('gtoList');
-    const summary = $('gtoSummary');
-    if (!selector || !list || !summary) return;
-    updateStudentSelect();
-    const student = studentById(selector.value);
-    if (!student) {
-      list.innerHTML = '<div class="empty-state">Сначала добавьте студента в реестр.</div>';
-      summary.innerHTML = '<div class="metric"><strong>Предварительный знак</strong><span>Нет данных</span></div>';
-      return;
-    }
-    setGtoSelectors(student);
-    const records = state.gtoRecords.filter((record) => record.studentId === student.id).sort((a, b) => String(b.date).localeCompare(String(a.date)));
-    list.innerHTML = records.length ? records.map((record) => `
-      <div class="gto-item"><div><strong>${escapeHtml(record.exercise)}</strong><span>${escapeHtml(prettyDate(record.date))} · ${escapeHtml(record.value)} ${escapeHtml(record.unit)}</span></div><span>${escapeHtml(record.status || 'Результат сохранён')}</span></div>
-    `).join('') : '<div class="empty-state">Добавьте измерение в разделе «Результаты» — оно появится здесь автоматически.</div>';
-    const { age, stage } = ageAndStage(student);
-    const officialNormsAvailable = false;
-    const badge = officialNormsAvailable ? 'Оценка доступна' : 'Не рассчитан';
-    summary.innerHTML = `
-      <div class="metric"><strong>Студент</strong><span>${escapeHtml(student.name)}</span></div>
-      <div class="metric"><strong>Дата рождения</strong><span>${escapeHtml(prettyDate(student.birthDate))}</span></div>
-      <div class="metric"><strong>Возраст / пол</strong><span>${age === null ? '—' : `${age} лет`} · ${escapeHtml(student.gender || 'не указан')}</span></div>
-      <div class="metric"><strong>Возрастная ступень</strong><span>${stage ? `Ступень ${stage} (${stageRanges[stage - 1][1]}–${stageRanges[stage - 1][2]} лет)` : '—'}</span></div>
-      <div class="metric"><strong>Предварительный знак</strong><span>${badge}</span></div>
-      <p class="small-note">Результаты синхронизируются автоматически. Значок нельзя корректно рассчитать без проверенных официальных порогов и требования к обязательным испытаниям. Этот экран не заменяет официальное решение центра ГТО.</p>
-    `;
-  }
-  function wireDobField() {
-    const age = $('studentAge');
-    if (!age) return;
-    age.type = 'date';
-    age.id = 'studentBirthDate';
-    age.name = 'birthDate';
-    age.min = '1900-01-01';
-    age.max = new Date().toISOString().slice(0, 10);
-    const label = age.closest('label');
-    const caption = label?.querySelector('.field-label');
-    if (caption) caption.textContent = 'Дата рождения';
-    age.setAttribute('aria-label', 'Дата рождения студента');
-    age.required = true;
-  }
-  function getDobField() { return $('studentBirthDate') || $('studentAge'); }
-  function fillStudentForm(student) {
-    const dob = getDobField();
-    if (dob) dob.value = student?.birthDate || '';
-    if ($('studentGender')) $('studentGender').value = student?.gender || '';
-  }
-
-  // Capture submitted DOB before app.js resets the form, then merge it into the saved student.
-  document.addEventListener('submit', (event) => {
-    if (event.target !== $('studentForm')) return;
-    const detail = {
-      id: $('studentId').value,
-      name: $('studentName').value.trim(),
-      group: $('studentGroup').value.trim(),
-      birthDate: getDobField()?.value || '',
-      gender: $('studentGender')?.value || ''
-    };
-    queueMicrotask(() => {
-      const student = detail.id ? studentById(detail.id) : [...state.students].reverse().find((item) => item.name === detail.name && item.group === detail.group);
-      if (!student) return;
-      student.birthDate = detail.birthDate;
-      student.gender = detail.gender;
-      // Remove legacy age-only value so the app does not mistake it for a birth date.
-      delete student.age;
-      persist();
-      renderStudents();
-      updateStudentSelect();
-      syncAllResults();
-      renderGtoPanel();
-    });
-  }, true);
-
-  document.addEventListener('click', (event) => {
-    const editButton = event.target.closest('[data-edit-student]');
-    const addButton = event.target.closest('#addStudentBtn');
-    if (!editButton && !addButton) return;
-    queueMicrotask(() => fillStudentForm(studentById($('studentId')?.value)));
-  });
-
-  // On result form save, sync the persisted/edited result to the GTO ledger.
-  document.addEventListener('submit', (event) => {
-    if (event.target !== $('resultForm')) return;
-    const detail = { id: $('resultId').value, studentId: $('resultStudent').value, test: $('resultTest').value.trim(), date: $('resultDate').value, value: Number($('resultValue').value), unit: $('resultUnit').value.trim() };
-    queueMicrotask(() => {
-      const result = detail.id ? state.results.find((item) => item.id === detail.id) : [...state.results].reverse().find((item) => item.studentId === detail.studentId && item.test === detail.test && item.date === detail.date && Number(item.value) === detail.value);
-      if (!result) return;
-      syncResultToGto(result);
-      persist();
-      renderGtoPanel();
-    });
-  }, true);
-
-  if (typeof baseRenderStudents === 'function') {
-    window.renderStudents = function renderStudentsWithBirthDate() {
-      baseRenderStudents();
-      const header = document.querySelector('#students thead tr');
-      if (header && !header.querySelector('[data-birth-date-heading]')) {
-        const th = document.createElement('th'); th.dataset.birthDateHeading = 'true'; th.textContent = 'Дата рождения';
-        const genderTh = document.createElement('th'); genderTh.dataset.genderHeading = 'true'; genderTh.textContent = 'Пол';
-        const courseIndex = [...header.children].findIndex((cell) => cell.textContent.trim() === 'Курс');
-        if (courseIndex >= 0) header.children[courseIndex].after(th, genderTh);
-      }
-      document.querySelectorAll('#studentsTableBody tr').forEach((row) => {
-        const button = row.querySelector('[data-edit-student]');
-        const student = button ? studentById(button.dataset.editStudent) : null;
-        if (!student || row.querySelector('[data-birth-date-cell]')) return;
-        const dateCell = document.createElement('td'); dateCell.dataset.birthDateCell = 'true'; dateCell.textContent = prettyDate(student.birthDate);
-        const genderCell = document.createElement('td'); genderCell.dataset.genderCell = 'true'; genderCell.textContent = student.gender || '—';
-        const courseCell = [...row.children].find((cell, index) => index === 2);
-        if (courseCell) courseCell.after(dateCell, genderCell);
-      });
-    };
-  }
-  if (typeof baseRenderGto === 'function') {
-    window.renderGto = function renderGtoWithAutomaticSync() {
-      baseRenderGto();
-      syncAllResults();
-      renderGtoPanel();
-    };
-  }
-
-  // Keep the auto-generated GTO ledger in sync on result edits/deletes and student deletion.
-  if (typeof window.deleteResult === 'function') {
-    const baseDeleteResult = window.deleteResult;
-    window.deleteResult = function (id) { baseDeleteResult(id); syncAllResults(); renderGtoPanel(); };
-  }
-  if (typeof window.deleteStudent === 'function') {
-    const baseDeleteStudent = window.deleteStudent;
-    window.deleteStudent = function (id) { baseDeleteStudent(id); syncAllResults(); updateStudentSelect(); renderGtoPanel(); };
-  }
-  $('gtoStudentFilter')?.addEventListener('change', renderGtoPanel);
-  $('gtoAgeStep')?.addEventListener('change', renderGtoPanel);
-  $('gtoGender')?.addEventListener('change', renderGtoPanel);
-
-  // Drop only the two demo students and their linked records, as requested earlier.
-  const demoIds = new Set(['stu-1', 'stu-5']);
-  const demoNames = /(?:Александр\s+Петров|Иван\s+Кузнецов)/i;
-  const removedIds = new Set(state.students.filter((s) => demoIds.has(s.id) || demoNames.test(s.name || '')).map((s) => s.id));
-  if (removedIds.size) {
-    state.students = state.students.filter((s) => !removedIds.has(s.id));
-    state.results = state.results.filter((r) => !removedIds.has(r.studentId));
-    state.gtoRecords = state.gtoRecords.filter((r) => !removedIds.has(r.studentId));
-    persist();
-  }
-
-  wireDobField();
-  updateStudentSelect();
-  syncAllResults();
-  if (typeof window.renderStudents === 'function') window.renderStudents();
-  renderGtoPanel();
+  function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+  function persist(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(state));}catch(_){showToast('Не удалось сохранить данные в браузере.','error');}}
+  function studentById(id){return state.students.find(s=>s.id===id);}
+  function ageAt(birthDate,dateValue){if(!birthDate)return null;const born=new Date(`${birthDate}T00:00:00`), date=dateValue?new Date(`${dateValue}T00:00:00`):new Date();if(Number.isNaN(born.getTime())||Number.isNaN(date.getTime())||born>date)return null;let age=date.getFullYear()-born.getFullYear();if(date.getMonth()<born.getMonth()||(date.getMonth()===born.getMonth()&&date.getDate()<born.getDate()))age--;return age;}
+  function stageForAge(age){return stageRanges.find(([,min,max])=>age>=min&&age<=max)?.[0]||null;}
+  function dateText(value){if(!value)return'—';const date=new Date(`${value}T00:00:00`);return Number.isNaN(date.getTime())?value:date.toLocaleDateString('ru-RU');}
+  function normalizeName(value){let text=String(value||'').trim().toLocaleLowerCase('ru-RU');for(const [pattern,canonical] of aliases)if(pattern.test(text))return canonical;return text.replace(/[ё]/g,'е').replace(/\s+/g,' ');}
+  function unitMatches(test,unit){const valid=test.unit.map(x=>x.toLocaleLowerCase('ru-RU'));return valid.includes(String(unit||'').trim().toLocaleLowerCase('ru-RU'));}
+  function thresholdMet(value,threshold,direction){return direction==='higher'?Number(value)>=threshold:Number(value)<=threshold;}
+  function gradeFor(test,value){if(thresholdMet(value,test.gold,test.direction))return'gold';if(thresholdMet(value,test.silver,test.direction))return'silver';if(thresholdMet(value,test.bronze,test.direction))return'bronze';return null;}
+  function getApplicable(student, result){const age=ageAt(student.birthDate,result.date);const stage=stageForAge(age);if(stage!==7)return{age,stage,test:null,grade:null};const sex=norms[stage]?.[student.gender];if(!sex)return{age,stage,test:null,grade:null};const name=normalizeName(result.test);const test=sex.find(t=>t.names.some(n=>normalizeName(n)===name));if(!test||!unitMatches(test,result.unit))return{age,stage,test:null,grade:null};return{age,stage,test,grade:gradeFor(test,Number(result.value))};}
+  function syncResult(result){const student=studentById(result.studentId);if(!student)return;state.gtoRecords=state.gtoRecords.filter(r=>r.sourceResultId!==result.id);const match=getApplicable(student,result);state.gtoRecords.push({id:`auto-${result.id}`,sourceResultId:result.id,studentId:student.id,age:match.age,ageStep:match.stage?String(match.stage):'',gender:student.gender||'',exercise:match.test?.names[0]||result.test,date:result.date,value:Number(result.value),unit:result.unit,status:match.stage===7?(match.grade?`${match.grade==='gold'?'Золото':match.grade==='silver'?'Серебро':'Бронза'} · предварительно`:'Норматив не достигнут или название/единица не распознаны'):'Синхронизировано · таблица этой ступени не встроена',grade:match.grade||null});}
+  function syncAll(){const ids=new Set(state.results.map(r=>r.id));state.gtoRecords=state.gtoRecords.filter(r=>!r.sourceResultId||ids.has(r.sourceResultId));state.results.forEach(syncResult);persist();}
+  function updateStudentFilter(){const select=$('gtoStudentFilter');if(!select)return;const previous=select.value;select.innerHTML='<option value="">Выберите студента</option>'+state.students.map(s=>`<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} · ${escapeHtml(s.group)}</option>`).join('');select.value=state.students.some(s=>s.id===previous)?previous:(state.students[0]?.id||'');}
+  function updateGtoSelectors(student){const stageSelect=$('gtoAgeStep'),genderSelect=$('gtoGender');if(stageSelect){stageSelect.innerHTML=stageRanges.map(([n,min,max])=>`<option value="${n}">Ступень ${n}: ${min}${max===120?'+':`–${max}`} лет</option>`).join('');const stage=stageForAge(ageAt(student?.birthDate));if(stage)stageSelect.value=String(stage);}if(genderSelect&&student?.gender)genderSelect.value=student.gender;}
+  function assess(student,records){const age=ageAt(student.birthDate);const stage=stageForAge(age);if(stage!==7)return{label:'Нет встроенной таблицы для этой ступени',details:'Сейчас встроена только проверенная таблица VII ступени для 18–19 лет.'};if(!norms[stage]?.[student.gender])return{label:'Укажите пол',details:'Для выбора официальных порогов необходим пол студента.'};const earned=records.map(r=>({record:r,match:getApplicable(student,r)})).filter(x=>x.match.grade);const rank={bronze:1,silver:2,gold:3};const requirements=norms[stage][student.gender].requirements;for(const level of ['gold','silver','bronze']){const req=requirements[level];const qualifying=earned.filter(x=>rank[x.match.grade]>=rank[level]);const categories=new Set(qualifying.map(x=>x.match.test.category));if(qualifying.length>=req.total&&req.required.every(c=>categories.has(c)))return{label:`Предварительно: ${level==='gold'?'золотый':level==='silver'?'серебряный':'бронзовый'} знак`,details:`Учтено ${qualifying.length} испытаний; обязательные категории закрыты.`};}const categories=new Set(earned.map(x=>x.match.test.category));return{label:'Знак пока не подтверждается',details:`Распознано ${earned.length} испытаний. Для оценки нужны ${requirements.bronze.total} испытаний, включая скорость, выносливость, силу и гибкость.`};}
+  function renderGtoPanel(){const select=$('gtoStudentFilter'),list=$('gtoList'),summary=$('gtoSummary');if(!select||!list||!summary)return;updateStudentFilter();const student=studentById(select.value);if(!student){list.innerHTML='<div class="empty-state">Сначала добавьте студента в реестр.</div>';summary.innerHTML='<div class="metric"><strong>Предварительный знак</strong><span>Нет данных</span></div>';return;}updateGtoSelectors(student);const age=ageAt(student.birthDate);const stage=stageForAge(age);const records=state.gtoRecords.filter(r=>r.studentId===student.id).sort((a,b)=>String(b.date).localeCompare(String(a.date)));list.innerHTML=records.length?records.map(r=>{const match=state.results.find(x=>x.id===r.sourceResultId);const evaluated=match?getApplicable(student,match):null;const resultLevel=evaluated?.grade?`${evaluated.grade==='gold'?'Золото':evaluated.grade==='silver'?'Серебро':'Бронза'} · порог упражнения`:r.status;return `<div class="gto-item"><div><strong>${escapeHtml(r.exercise)}</strong><span>${escapeHtml(dateText(r.date))} · ${escapeHtml(r.value)} ${escapeHtml(r.unit)}</span></div><span>${escapeHtml(resultLevel)}</span></div>`;}).join(''):'<div class="empty-state">Добавьте результат в разделе «Результаты» — он автоматически попадёт сюда.</div>';const assessment=assess(student,records);summary.innerHTML=`<div class="metric"><strong>Студент</strong><span>${escapeHtml(student.name)}</span></div><div class="metric"><strong>Дата рождения</strong><span>${escapeHtml(dateText(student.birthDate))}</span></div><div class="metric"><strong>Возраст / пол</strong><span>${age===null?'—':`${age} лет`} · ${escapeHtml(student.gender||'не указан')}</span></div><div class="metric"><strong>Возрастная ступень</strong><span>${stage?`Ступень ${stage} (${stageRanges[stage-1][1]}–${stageRanges[stage-1][2]} лет)`:'—'}</span></div><div class="metric"><strong>Предварительный знак</strong><span>${escapeHtml(assessment.label)}</span></div><p class="small-note">${escapeHtml(assessment.details)} Значок является предварительной оценкой по встроенным порогам и не заменяет официальное присвоение центром ГТО.</p>`;}
+  function wireDOB(){const dob=$('studentAge');if(!dob)return;dob.type='date';dob.name='birthDate';dob.min='1900-01-01';dob.max=new Date().toISOString().slice(0,10);dob.required=true;const label=dob.closest('label')?.querySelector('.field-label');if(label)label.textContent='Дата рождения';dob.setAttribute('aria-label','Дата рождения студента');}
+  function fillStudentForm(student){const dob=$('studentAge');if(dob)dob.value=student?.birthDate||'';if($('studentGender'))$('studentGender').value=student?.gender||'';}
+  document.addEventListener('submit',event=>{if(event.target!==$('studentForm'))return;const detail={id:$('studentId').value,name:$('studentName').value.trim(),group:$('studentGroup').value.trim(),birthDate:$('studentAge').value,gender:$('studentGender').value};queueMicrotask(()=>{const student=detail.id?studentById(detail.id):[...state.students].reverse().find(s=>s.name===detail.name&&s.group===detail.group);if(!student)return;student.birthDate=detail.birthDate;student.gender=detail.gender;delete student.age;persist();renderStudents();syncAll();renderGtoPanel();});},true);
+  document.addEventListener('click',event=>{if(!event.target.closest('[data-edit-student],#addStudentBtn'))return;queueMicrotask(()=>fillStudentForm(studentById($('studentId')?.value)));});
+  document.addEventListener('submit',event=>{if(event.target!==$('resultForm'))return;const id=$('resultId').value,detail={studentId:$('resultStudent').value,test:$('resultTest').value.trim(),date:$('resultDate').value,value:Number($('resultValue').value)};queueMicrotask(()=>{const result=id?state.results.find(r=>r.id===id):[...state.results].reverse().find(r=>r.studentId===detail.studentId&&r.test===detail.test&&r.date===detail.date&&Number(r.value)===detail.value);if(result){syncResult(result);persist();renderGtoPanel();}});},true);
+  if(typeof baseRenderStudents==='function')window.renderStudents=function(){baseRenderStudents();const header=document.querySelector('#students thead tr');if(header&&!header.querySelector('[data-dob-head]')){const dob=document.createElement('th');dob.dataset.dobHead='';dob.textContent='Дата рождения';const gender=document.createElement('th');gender.dataset.genderHead='';gender.textContent='Пол';const course=[...header.children].find(c=>c.textContent.trim()==='Курс');if(course)course.after(dob,gender);}document.querySelectorAll('#studentsTableBody tr').forEach(row=>{const button=row.querySelector('[data-edit-student]'),student=button&&studentById(button.dataset.editStudent);if(!student||row.querySelector('[data-dob-cell]'))return;const dob=document.createElement('td');dob.dataset.dobCell='';dob.textContent=dateText(student.birthDate);const sex=document.createElement('td');sex.textContent=student.gender||'—';const cells=[...row.children];cells[2]?.after(dob,sex);});};
+  if(typeof baseRenderGto==='function')window.renderGto=function(){baseRenderGto();syncAll();renderGtoPanel();};
+  $('gtoStudentFilter')?.addEventListener('change',renderGtoPanel);$('gtoAgeStep')?.addEventListener('change',renderGtoPanel);$('gtoGender')?.addEventListener('change',renderGtoPanel);
+  const demoIds=new Set(['stu-1','stu-5']);const demoNames=/(?:Александр\s+Петров|Иван\s+Кузнецов)/i;const removed=new Set(state.students.filter(s=>demoIds.has(s.id)||demoNames.test(s.name||'')).map(s=>s.id));if(removed.size){state.students=state.students.filter(s=>!removed.has(s.id));state.results=state.results.filter(r=>!removed.has(r.studentId));state.gtoRecords=state.gtoRecords.filter(r=>!removed.has(r.studentId));persist();}
+  wireDOB();updateStudentFilter();syncAll();if(typeof window.renderStudents==='function')window.renderStudents();renderGtoPanel();
 })();
